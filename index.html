@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>水の状態変化シミュレーション</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+    /* --- スタイル定義 --- */
+    body { font-family: 'Helvetica Neue', Arial, sans-serif; padding: 20px; background-color: #f0f2f5; color: #333; display: flex; flex-direction: column; align-items: center; }
+    h1 { margin: 0 0 20px 0; font-size: 24px; color: #2c3e50; }
+    
+    .main-layout { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; max-width: 1100px; width: 100%; align-items: flex-start; }
+    .panel { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+    
+    .lab-panel { flex: 1; min-width: 380px; display: flex; flex-direction: column; align-items: center; }
+    
+    canvas#labCanvas {
+        width: 300px; height: 380px; 
+        background: radial-gradient(circle at 50% 30%, #ffffff 50%, #e0e0e0 100%);
+        border-radius: 8px; border: 1px solid #ddd;
+        margin-bottom: 15px;
+    }
+
+    .status-display {
+        width: 100%; display: flex; justify-content: space-around; background: #34495e; color: white;
+        padding: 12px; border-radius: 6px; margin-bottom: 20px; font-family: monospace; font-size: 1.1em;
+        box-shadow: inset 0 2px 5px rgba(0,0,0,0.2);
+    }
+    .status-item { display: flex; flex-direction: column; align-items: center; line-height: 1.2; }
+    .status-label { font-size: 0.7em; color: #bdc3c7; margin-bottom: 2px; }
+
+    .settings-area { width: 100%; background: #f8f9fa; padding: 15px; border-radius: 8px; margin-bottom: 20px; }
+    .slider-group { margin-bottom: 15px; }
+    .slider-header { display: flex; justify-content: space-between; margin-bottom: 5px; font-weight: bold; font-size: 0.9em; color: #555; }
+    .slider-value { color: #e74c3c; font-weight: bold; }
+    
+    input[type=range] { width: 100%; cursor: pointer; height: 8px; border-radius: 5px; background: #ddd; outline: none; -webkit-appearance: none; }
+    input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 20px; height: 20px; border-radius: 50%; cursor: pointer; transition: background .15s ease-in-out; background: #95a5a6; }
+    
+    input#massSlider::-webkit-slider-thumb { background: #3498db; } 
+    input#tempSlider::-webkit-slider-thumb { background: #9b59b6; }
+    input#powerSlider::-webkit-slider-thumb { background: #e74c3c; } 
+    input#speedSlider::-webkit-slider-thumb { background: #f39c12; } 
+    
+    input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.1); }
+
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; width: 100%; }
+    button { flex: 1; padding: 12px; font-size: 15px; cursor: pointer; border: none; border-radius: 6px; transition: 0.2s; font-weight: bold; color: white; min-width: 100px; }
+    .btn-start { background-color: #27ae60; } .btn-start:hover { background-color: #219150; }
+    .btn-stop { background-color: #f39c12; }
+    .btn-reset { background-color: #c0392b; } .btn-reset:hover { background-color: #a93226; }
+
+    .chart-panel { flex: 1.5; min-width: 400px; height: 500px; display: flex; flex-direction: column; }
+    .chart-container { position: relative; flex-grow: 1; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+
+<h1>水の状態変化シミュレーション</h1>
+
+<div class="main-layout">
+    <div class="panel lab-panel">
+        <canvas id="labCanvas" width="300" height="380"></canvas>
+        
+        <div class="status-display">
+            <div class="status-item">
+                <span class="status-label">経過時間</span>
+                <span>⏱ <span id="timeDisplay">0.0</span> s</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">温度</span>
+                <span>🌡 <span id="tempDisplay">-20.0</span> ℃</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">液体の質量</span>
+                <span>💧 <span id="liquidMassDisplay">50.0</span> g</span>
+            </div>
+        </div>
+
+        <div class="settings-area">
+            <div class="slider-group">
+                <div class="slider-header">
+                    <span>🧊 初めの質量</span>
+                    <span id="massVal" class="slider-value" style="color:#3498db;">50 g</span>
+                </div>
+                <input type="range" id="massSlider" min="20" max="200" step="10" value="50" oninput="updateMass(this.value)">
+            </div>
+
+            <div class="slider-group">
+                <div class="slider-header">
+                    <span>🌡 初めの温度</span>
+                    <span id="tempVal" class="slider-value" style="color:#9b59b6;">-20 ℃</span>
+                </div>
+                <input type="range" id="tempSlider" min="-100" max="-1" step="1" value="-20" oninput="updateStartTemp(this.value)">
+            </div>
+
+            <div class="slider-group">
+                <div class="slider-header">
+                    <span>🔥 バーナー火力</span>
+                    <span id="powerVal" class="slider-value">800 W</span>
+                </div>
+                <input type="range" id="powerSlider" min="0" max="2000" step="50" value="800" oninput="updatePower(this.value)">
+            </div>
+
+            <div class="slider-group">
+                <div class="slider-header">
+                    <span>⏩ シミュレーション速度</span>
+                    <span id="speedVal" class="slider-value" style="color:#f39c12;">1.0 倍</span>
+                </div>
+                <input type="range" id="speedSlider" min="1.0" max="4.0" step="0.5" value="1.0" oninput="updateSpeed(this.value)">
+            </div>
+        </div>
+
+        <div class="controls">
+            <button id="toggleBtn" class="btn-start" onclick="toggleSimulation()">🔥 点火 / 開始</button>
+            <button class="btn-reset" onclick="resetSimulation()">🔄 リセット</button>
+        </div>
+    </div>
+
+    <div class="panel chart-panel">
+        <div class="chart-container">
+            <canvas id="myChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- 定数 ---
+    const C_ICE = 2.1;   // 氷の比熱
+    const C_WATER = 4.18;// 水の比熱
+    const C_STEAM = 2.0; // 水蒸気の比熱
+    const L_MELT = 334;  // 融解熱
+    const L_BOIL = 2260; // 気化熱
+    const MAX_TEMP = 200; // 終了温度
+
+    // --- 変数 ---
+    let totalMass = 50;   // 全質量
+    let currentLiquidMass = 50; 
+    let power = 800, temp = -20;
+    let currentTime = 0, state = "ice", absorbedHeat = 0;
+    let timeScale = 1.0; 
+    let isRunning = false, animationId = null, lastFrameTime = 0;
+    
+    // グラフ更新用
+    let lastChartUpdateRealTime = 0; 
+    const CHART_UPDATE_INTERVAL_MS = 80;
+
+    // 分子シミュレーション用
+    let molecules = [];
+    const MAX_PARTICLES = 80;
+    const MOLECULE_RADIUS = 2.5;
+
+    // --- Canvas設定 ---
+    const cvs = document.getElementById('labCanvas');
+    const ctx = cvs.getContext('2d', { alpha: false });
+    
+    const CX = cvs.width / 2;
+    const FLOOR_Y = 320;
+    const TRIPOD_TOP = 200;    
+    const BURNER_TOP = 270;    
+    const BEAKER_W = 120;
+    const BEAKER_H = 140;
+    const LID_Y = TRIPOD_TOP - BEAKER_H;
+
+    // --- 分子クラス ---
+    class Molecule {
+        constructor(id, relX, relY) {
+            this.id = id;
+            this.x = 0; this.y = 0;
+            this.vx = (Math.random()-0.5)*2; this.vy = (Math.random()-0.5)*2;
+            this.state = 'solid'; 
+            this.relX = relX; this.relY = relY;
+        }
+
+        update(temp, iceRect, waterRect) {
+            let speedFactor = (temp < 0) ? 1.0 : (1.0 + (temp / 100) * 3.0);
+            if (state === 'steam') speedFactor = 4.0 + (temp - 100)/50; 
+
+            // --- 固体 (氷) ---
+            if (this.state === 'solid') {
+                if (iceRect && iceRect.w > 0) {
+                    let targetX = iceRect.x + iceRect.w * this.relX;
+                    let targetY = iceRect.y + iceRect.h * this.relY;
+                    
+                    let vib = (temp < 0) ? 0.2 + ((Math.max(-100,temp)+100)/100) : 1.5;
+                    this.x = targetX + (Math.random()-0.5)*vib*2;
+                    this.y = targetY + (Math.random()-0.5)*vib*2;
+                } else {
+                    this.state = 'liquid';
+                }
+
+            // --- 液体 (水) ---
+            } else if (this.state === 'liquid') {
+                this.x += this.vx * speedFactor;
+                this.y += this.vy * speedFactor; 
+
+                const r = MOLECULE_RADIUS;
+                if (this.x < waterRect.x + r) { this.x = waterRect.x + r; this.vx *= -1; }
+                if (this.x > waterRect.x + waterRect.w - r) { this.x = waterRect.x + waterRect.w - r; this.vx *= -1; }
+                
+                const bottomY = waterRect.y + waterRect.h;
+                if (this.y > bottomY - r) { this.y = bottomY - r; this.vy *= -1; }
+                
+                if (this.y < waterRect.y + r) { 
+                    this.y = waterRect.y + r;
+                    this.vy = Math.abs(this.vy); 
+                }
+
+            // --- 気体 (水蒸気) ---
+            } else if (this.state === 'gas') {
+                const gasSpeed = (state === 'steam') ? 12.0 : 8.0; 
+                this.x += this.vx * gasSpeed;
+                this.y += this.vy * gasSpeed;
+                const r = MOLECULE_RADIUS;
+                
+                if (this.x < CX - BEAKER_W/2 + r) { this.x = CX - BEAKER_W/2 + r; this.vx *= -1; }
+                if (this.x > CX + BEAKER_W/2 - r) { this.x = CX + BEAKER_W/2 - r; this.vx *= -1; }
+                
+                if (this.y < LID_Y + r) { this.y = LID_Y + r; this.vy *= -1; }
+                
+                if (currentLiquidMass > 0) {
+                     if (this.y > waterRect.y - r) {
+                        this.y = waterRect.y - r;
+                        this.vy = -Math.abs(this.vy);
+                     }
+                } else {
+                    if (this.y > TRIPOD_TOP - r) {
+                        this.y = TRIPOD_TOP - r;
+                        this.vy *= -1;
+                    }
+                }
+            }
+        }
+    }
+
+    // --- 初期化 ---
+    function initMolecules() {
+        molecules = [];
+        const count = MAX_PARTICLES;
+        const cols = Math.ceil(Math.sqrt(count));
+        const rows = Math.ceil(count / cols);
+        
+        for(let i=0; i<count; i++) {
+            const row = Math.floor(i / cols);
+            const col = i % cols;
+            const relX = 0.1 + (col / (cols > 1 ? cols-1 : 1)) * 0.8;
+            const relY = 0.1 + (row / (rows > 1 ? rows-1 : 1)) * 0.8;
+            molecules.push(new Molecule(i, relX, relY));
+        }
+    }
+
+    // --- Chart.js ---
+    const chartCtx = document.getElementById('myChart').getContext('2d');
+    const chart = new Chart(chartCtx, {
+        type: 'line',
+        data: {
+            datasets: [{
+                label: '温度 (℃)', data: [], borderColor: '#e74c3c', borderWidth: 2,
+                pointRadius: 0, tension: 0.3, fill: false, spanGaps: true, normalized: true 
+            }]
+        },
+        options: {
+            parsing: false, responsive: true, maintainAspectRatio: false, animation: false, 
+            interaction: { intersect: false, mode: 'index' }, elements: { point: { radius: 0 } },
+            scales: {
+                x: { 
+                    type: 'linear', title: { display: true, text: '経過時間 (秒)' }, 
+                    min: 0, max: 120, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } 
+                },
+                y: { title: { display: true, text: '温度 (℃)' }, min: -30, max: 220 }
+            }
+        }
+    });
+
+    // --- 制御関数 ---
+    function updatePower(val) {
+        power = parseInt(val);
+        document.getElementById('powerVal').innerText = power + " W";
+        updateChartTimeEstimate();
+        if (isRunning) drawLab(); 
+    }
+    function updateSpeed(val) {
+        timeScale = parseFloat(val);
+        document.getElementById('speedVal').innerText = timeScale.toFixed(1) + " 倍";
+    }
+    function updateMass(val) {
+        const newMass = parseFloat(val);
+        document.getElementById('massVal').innerText = newMass + " g";
+        if (!isNaN(newMass)) { totalMass = newMass; resetSimulation(); }
+    }
+    function updateStartTemp(val) {
+        document.getElementById('tempVal').innerText = val + " ℃";
+        resetSimulation();
+    }
+    
+    // --- 描画処理 ---
+    function drawLab() {
+        ctx.fillStyle = "#ecf0f1"; ctx.fillRect(0, 0, cvs.width, cvs.height);
+        ctx.fillStyle = "#bdc3c7"; ctx.fillRect(0, FLOOR_Y, cvs.width, 10);
+        
+        ctx.strokeStyle = "#7f8c8d"; ctx.lineWidth = 4; ctx.beginPath();
+        ctx.moveTo(CX - 50, TRIPOD_TOP); ctx.lineTo(CX - 70, FLOOR_Y);
+        ctx.moveTo(CX + 50, TRIPOD_TOP); ctx.lineTo(CX + 70, FLOOR_Y);
+        ctx.stroke();
+
+        ctx.strokeStyle = "#555"; ctx.lineWidth = 2; ctx.beginPath();
+        ctx.moveTo(CX - 55, TRIPOD_TOP); ctx.lineTo(CX + 55, TRIPOD_TOP); ctx.stroke();
+        ctx.fillStyle = "#34495e"; ctx.fillRect(CX - 20, FLOOR_Y - 15, 40, 15); 
+        ctx.fillStyle = "#7f8c8d"; ctx.fillRect(CX - 8, BURNER_TOP, 16, FLOOR_Y - 15 - BURNER_TOP);
+
+        // 炎
+        if (isRunning && power > 0) {
+            const flameBaseH = (power / 2000) * (BURNER_TOP - TRIPOD_TOP + 10); 
+            const flameH = flameBaseH + (Math.random() * 5);
+            const drawH = Math.min(flameH, (BURNER_TOP - TRIPOD_TOP) + 10);
+            ctx.fillStyle = "rgba(231, 76, 60, 0.6)";
+            ctx.beginPath();
+            ctx.moveTo(CX - 10, BURNER_TOP);
+            ctx.lineTo(CX, BURNER_TOP - drawH);
+            ctx.lineTo(CX + 10, BURNER_TOP);
+            ctx.fill();
+        }
+
+        ctx.save();
+        ctx.beginPath(); 
+        let clipTop = TRIPOD_TOP - BEAKER_H;
+        ctx.rect(CX - BEAKER_W/2, clipTop, BEAKER_W, TRIPOD_TOP - clipTop + 50); 
+        ctx.clip();
+
+        // 背景
+        if (state === 'steam' || state === 'boiling') {
+            let alpha = (state === 'steam') ? 0.3 : 0.1 + (0.2 * (1.0 - currentLiquidMass/totalMass));
+            ctx.fillStyle = `rgba(200, 200, 200, ${alpha})`;
+            ctx.fillRect(CX - BEAKER_W/2, TRIPOD_TOP - BEAKER_H, BEAKER_W, BEAKER_H);
+        }
+
+        // --- 物理量計算 (描画用) ---
+        const volumeScale = Math.min(totalMass / 200, 1.0); 
+        const maxVolumeH = BEAKER_H * 0.8 * volumeScale;
+        
+        let meltRatio = (state === "ice") ? 0 : (state === "melting" ? absorbedHeat / (totalMass * L_MELT) : 1);
+        
+        let liquidRatioForLevel = (state === 'boiling' || state === 'steam') 
+            ? (currentLiquidMass / totalMass) 
+            : meltRatio;
+
+        // 現在の水位
+        let currentWaterH = maxVolumeH * liquidRatioForLevel;
+        let waterSurfaceY = TRIPOD_TOP - currentWaterH;
+
+        // 氷の比率
+        let iceRatio = Math.max(0, 1 - meltRatio);
+        if (state === "boiling" || state === "steam") iceRatio = 0;
+
+        // 氷のサイズと位置
+        let baseIceSize = BEAKER_W * 0.8 * volumeScale; 
+        let iceW = baseIceSize * Math.sqrt(iceRatio); 
+        let iceH = iceW * 0.8;
+        let iceRect = { x: CX - iceW/2, y: 0, w: iceW, h: iceH };
+
+        if (iceRatio > 0.01) {
+            const submergedRatio = 0.9;
+            const submergedDepth = iceH * submergedRatio;
+            let floatingTopY = waterSurfaceY - (iceH - submergedDepth);
+            if (floatingTopY + iceH > TRIPOD_TOP) {
+                iceRect.y = TRIPOD_TOP - iceH;
+            } else {
+                iceRect.y = floatingTopY;
+            }
+        } else {
+            iceRect.w = 0; 
+        }
+        
+        let waterRect = { x: CX - BEAKER_W/2, y: waterSurfaceY, w: BEAKER_W, h: currentWaterH };
+
+        // --- 水の描画 ---
+        if (currentWaterH > 0.5) {
+            ctx.fillStyle = "rgba(135, 206, 250, 0.4)";
+            ctx.fillRect(waterRect.x, waterRect.y, waterRect.w, waterRect.h);
+            ctx.fillStyle = "rgba(52, 152, 219, 0.8)";
+            ctx.fillRect(waterRect.x, waterRect.y, waterRect.w, 2);
+        }
+
+        // --- 氷の描画 ---
+        if (iceRatio > 0.01) {
+            let cornerRadius = Math.min(iceW, iceH) * (0.1 + 0.9 * meltRatio);
+
+            ctx.beginPath();
+            ctx.moveTo(iceRect.x + cornerRadius, iceRect.y);
+            ctx.lineTo(iceRect.x + iceRect.w - cornerRadius, iceRect.y);
+            ctx.quadraticCurveTo(iceRect.x + iceRect.w, iceRect.y, iceRect.x + iceRect.w, iceRect.y + cornerRadius);
+            ctx.lineTo(iceRect.x + iceRect.w, iceRect.y + iceRect.h - cornerRadius);
+            ctx.quadraticCurveTo(iceRect.x + iceRect.w, iceRect.y + iceRect.h, iceRect.x + iceRect.w - cornerRadius, iceRect.y + iceRect.h);
+            ctx.lineTo(iceRect.x + cornerRadius, iceRect.y + iceRect.h);
+            ctx.quadraticCurveTo(iceRect.x, iceRect.y + iceRect.h, iceRect.x, iceRect.y + iceRect.h - cornerRadius);
+            ctx.lineTo(iceRect.x, iceRect.y + cornerRadius);
+            ctx.quadraticCurveTo(iceRect.x, iceRect.y, iceRect.x + cornerRadius, iceRect.y);
+            ctx.closePath();
+
+            ctx.fillStyle = "rgba(220, 250, 255, 0.7)";
+            ctx.fill();
+        }
+
+        // --- 分子の状態管理 ---
+        let solids = [], liquids = [], gases = [];
+
+        if (state === 'ice' || state === 'melting') {
+            let solidFraction = 1 - meltRatio;
+            let solidCount = Math.floor(molecules.length * solidFraction);
+            
+            for(let i=0; i < molecules.length; i++) {
+                let m = molecules[i];
+                if (i < solidCount) m.state = 'solid';
+                else m.state = 'liquid';
+
+                m.update(temp, iceRect, waterRect);
+                if (m.state === 'solid') solids.push(m);
+                else liquids.push(m);
+            }
+
+        } else {
+            let liquidFraction = (currentLiquidMass / totalMass);
+            let liquidCount = Math.floor(molecules.length * liquidFraction);
+
+            for(let i=0; i < molecules.length; i++) {
+                let m = molecules[i];
+                if (i < liquidCount) m.state = 'liquid';
+                else m.state = 'gas';
+
+                if (m.state === 'gas' && currentLiquidMass > 0 && m.y > waterRect.y) {
+                        m.y = waterRect.y - 2; 
+                        if (m.vy > 0) m.vy *= -1;
+                }
+
+                m.update(temp, iceRect, waterRect);
+                if (m.state === 'liquid') liquids.push(m);
+                else gases.push(m);
+            }
+        }
+
+        const drawGroup = (group, color) => {
+            if (group.length === 0) return;
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            for(let m of group) {
+                ctx.moveTo(m.x + MOLECULE_RADIUS, m.y);
+                ctx.arc(m.x, m.y, MOLECULE_RADIUS, 0, Math.PI * 2);
+            }
+            ctx.fill();
+        };
+
+        drawGroup(solids, "#2980b9");
+        drawGroup(liquids, "#3498db");
+        drawGroup(gases, "#7f8c8d");
+
+        ctx.restore();
+        
+        ctx.strokeStyle = "#95a5a6"; ctx.lineWidth = 2; 
+        ctx.beginPath();
+        ctx.moveTo(CX - BEAKER_W/2, TRIPOD_TOP - BEAKER_H);
+        ctx.lineTo(CX - BEAKER_W/2, TRIPOD_TOP); ctx.lineTo(CX + BEAKER_W/2, TRIPOD_TOP); ctx.lineTo(CX + BEAKER_W/2, TRIPOD_TOP - BEAKER_H);
+        ctx.stroke();
+        
+        ctx.fillStyle = "#95a5a6"; 
+        ctx.fillRect(CX - BEAKER_W/2 - 5, LID_Y - 4, BEAKER_W + 10, 8); 
+    }
+
+    // --- メインループ ---
+    function loop(timestamp) {
+        if (!isRunning) return;
+        const realDt = (timestamp - lastFrameTime) / 1000; 
+        const dt = realDt * timeScale;
+        lastFrameTime = timestamp;
+
+        if (realDt > 0.1) { drawLab(); animationId = requestAnimationFrame(loop); return; }
+
+        if (power > 0) {
+            const energyInput = power * dt; 
+            currentTime += dt;
+            
+            switch(state) {
+                case "ice":
+                    temp += energyInput / (currentLiquidMass * C_ICE);
+                    if (temp >= 0) { temp = 0; state = "melting"; absorbedHeat = 0; }
+                    break;
+
+                case "melting":
+                    absorbedHeat += energyInput;
+                    if (absorbedHeat >= currentLiquidMass * L_MELT) { state = "water"; absorbedHeat = 0; }
+                    break;
+
+                case "water":
+                    temp += energyInput / (currentLiquidMass * C_WATER);
+                    if (temp >= 100) { temp = 100; state = "boiling"; absorbedHeat = 0; }
+                    break;
+
+                case "boiling":
+                    absorbedHeat += energyInput;
+                    let massEvaporated = absorbedHeat / L_BOIL;
+                    currentLiquidMass = totalMass - massEvaporated;
+                    if (currentLiquidMass <= 0) {
+                        currentLiquidMass = 0;
+                        state = "steam";
+                        absorbedHeat = 0; 
+                    }
+                    break;
+
+                case "steam":
+                    temp += energyInput / (totalMass * C_STEAM);
+                    if (temp >= MAX_TEMP) {
+                        temp = MAX_TEMP;
+                        pauseSimulation();
+                    }
+                    break;
+            }
+        }
+
+        document.getElementById('timeDisplay').innerText = currentTime.toFixed(1);
+        document.getElementById('tempDisplay').innerText = temp.toFixed(1);
+        document.getElementById('liquidMassDisplay').innerText = currentLiquidMass.toFixed(1);
+
+        const now = performance.now();
+        if (now - lastChartUpdateRealTime > CHART_UPDATE_INTERVAL_MS) {
+            chart.data.datasets[0].data.push({x: currentTime, y: temp});
+            const currentMax = chart.options.scales.x.max;
+            if (currentTime > currentMax * 0.95) {
+                chart.options.scales.x.max = currentMax + 30; 
+            }
+            chart.update('none'); 
+            lastChartUpdateRealTime = now;
+        }
+        
+        drawLab();
+        animationId = requestAnimationFrame(loop);
+    }
+
+    // スライダー操作時
+    function updateChartTimeEstimate() {
+        if (!isRunning) {
+            const estTime = calcEstimatedTime();
+            chart.options.scales.x.max = estTime;
+            chart.update('none');
+        }
+    }
+
+    function calcEstimatedTime() {
+        const m = totalMass; 
+        const startVal = parseFloat(document.getElementById('tempSlider').value);
+        const t0 = isNaN(startVal) ? -20 : startVal;
+        const p = power > 0 ? power : 800;
+        
+        const q_total = 
+            (m * C_ICE * (0 - t0)) + 
+            (m * L_MELT) + 
+            (m * C_WATER * 100) + 
+            (m * L_BOIL) + 
+            (m * C_STEAM * (MAX_TEMP - 100));
+            
+        return Math.ceil((q_total / p) * 1.1);
+    }
+
+    function toggleSimulation() {
+        if (isRunning) {
+            pauseSimulation();
+        } else {
+            if (temp >= MAX_TEMP) return;
+            document.getElementById('massSlider').disabled = true;
+            document.getElementById('tempSlider').disabled = true;
+
+            isRunning = true;
+            lastFrameTime = performance.now();
+            lastChartUpdateRealTime = performance.now();
+            document.getElementById('toggleBtn').innerText = "⏸ 一時停止";
+            document.getElementById('toggleBtn').classList.replace('btn-start', 'btn-stop');
+            loop(performance.now());
+        }
+    }
+
+    function pauseSimulation() {
+        isRunning = false;
+        cancelAnimationFrame(animationId);
+        const btn = document.getElementById('toggleBtn');
+        btn.innerText = (temp >= MAX_TEMP) ? "✅ 実験終了 (200℃到達)" : "🔥 実験再開";
+        btn.classList.replace('btn-stop', 'btn-start');
+        drawLab(); 
+    }
+
+    // ★修正済みリセット関数★
+    function resetSimulation() {
+        // 1. 最優先でアニメーションループを止める
+        isRunning = false;
+        if (animationId) {
+            cancelAnimationFrame(animationId);
+            animationId = null;
+        }
+
+        // 2. 状態変数を初期値に戻す
+        totalMass = parseFloat(document.getElementById('massSlider').value);
+        currentLiquidMass = totalMass;
+        
+        let startT = parseFloat(document.getElementById('tempSlider').value);
+        if(startT >= 0) startT = -0.1; // 氷として開始するための補正
+
+        currentTime = 0; 
+        temp = startT; 
+        state = "ice"; 
+        absorbedHeat = 0;
+        lastChartUpdateRealTime = 0;
+        
+        // 3. 分子シミュレーションの初期化
+        initMolecules();
+
+        // 4. UIのリセット
+        document.getElementById('massSlider').disabled = false;
+        document.getElementById('tempSlider').disabled = false;
+        document.getElementById('timeDisplay').innerText = "0.0";
+        document.getElementById('tempDisplay').innerText = temp.toFixed(1);
+        document.getElementById('liquidMassDisplay').innerText = currentLiquidMass.toFixed(1);
+        
+        const btn = document.getElementById('toggleBtn');
+        btn.innerText = "🔥 点火 / 開始";
+        btn.className = "btn-start"; // クラスも強制リセット
+
+        // 5. グラフの完全消去とリセット
+        chart.data.datasets[0].data = []; // 配列を空に
+        chart.data.datasets[0].data.length = 0; // 念のため長さも0に
+        
+        // X軸・Y軸のスケールを初期状態に合わせて再計算
+        chart.options.scales.x.max = calcEstimatedTime();
+        chart.options.scales.y.min = startT - 10;
+        
+        // ★重要: アニメーションなしで即座にグラフを再描画してクリアする
+        chart.update();
+
+        // 6. メインキャンバス（ビーカー）も即座に再描画
+        drawLab();
+    }
+
+    document.addEventListener('keydown', function(event) {
+        if (event.code === 'Space' && !event.repeat) {
+            event.preventDefault(); 
+            toggleSimulation();
+        }
+    });
+
+    initMolecules();
+    resetSimulation();
+
+</script>
+</body>
+</html>
